@@ -126,15 +126,15 @@ function vMois(){
   const bad=r.min<0;
   return `${S.exemple?`<div class="banner"><div><b>Ce sont des montants d'exemple.</b> Remplace-les par les tiens dans chaque onglet, ou repars d'une page vide.</div><div class="acts"><button class="btn small" data-act="keep">Masquer ce message</button><button class="btn small danger" data-act="wipe">Tout vider</button></div></div>`:''}
   <div class="top"><h1>${MOIS[m][0].toUpperCase()+MOIS[m].slice(1)} ${y}</h1><small>${r.up.length} opération${r.up.length>1?'s':''} à venir</small></div>
+  <div class="card"><h2>Mon compte courant</h2><div class="fields">
+   <label class="f">Solde lu sur la banque<input id="in-solde" class="num" inputmode="decimal" value="${String(S.solde).replace('.',',')}"></label>
+   <label class="f">À la date du<input id="in-date" type="date" value="${S.soldeDate}"></label></div>
+   ${S.soldeDate!==iso(new Date())?`<button class="btn small ghost" data-act="today" style="align-self:flex-start">Mettre la date d'aujourd'hui</button>`:''}</div>
   <div class="hero ${r.end<0?'bad':''}"><div class="lbl">Solde estimé au ${nd} ${MOIS[m]}</div><div class="big num">${E(r.end)}</div>
    <div class="sub num"><span class="p">+${E(r.inc)} à recevoir</span><span class="n">−${E(r.out)} à payer</span></div>
    ${r.minDay&&r.min<r.end?`<div><span class="chip num">${bad?'⚠ ':''}Point bas ${E(r.min)} le ${dd(r.minDay,m)}</span></div>`:''}</div>
   ${detail(r,y,m,nd)}
   <div class="card"><div class="sechead"><h2>Totaux de ${MOIS[m]}</h2><span class="muted" style="font-size:.85rem">mois complet</span></div><div class="kvs">${lines(totals(r.all))}</div></div>
-  <div class="card"><h2>Mon compte courant</h2><div class="fields">
-   <label class="f">Solde lu sur la banque<input id="in-solde" class="num" inputmode="decimal" value="${String(S.solde).replace('.',',')}"></label>
-   <label class="f">À la date du<input id="in-date" type="date" value="${S.soldeDate}"></label></div>
-   ${S.soldeDate!==iso(new Date())?`<button class="btn small ghost" data-act="today" style="align-self:flex-start">Mettre la date d'aujourd'hui</button>`:''}</div>
   ${S.cartes.length?`<div class="card"><div class="sechead"><h2>Débits cartes de ${MOIS[m]}</h2><span class="muted" style="font-size:.85rem">montant estimé</span></div><div class="fields">
    ${S.cartes.map(c=>{const day=Math.min(c.jour,nd),[a]=cardAmt(c,y,m),pas=isPassed({key:'c:'+c.id+':'+y+'-'+m,day},y,m);return `<label class="f">${esc(c.nom)} · ${pas?'débitée le':'débit le'} ${dd(day,m)}<input class="num" inputmode="decimal" data-cest="${c.id}" value="${String(a).replace('.',',')}" ${pas?'disabled':''}></label>`}).join('')}</div></div>`:''}
   <div class="card"><h2>À venir ce mois</h2><div class="list">${r.up.length?r.up.map(o=>rowHTML(o,y,m,{toggle:true})).join(''):'<div class="empty">Rien d\'autre ne doit passer ce mois-ci.</div>'}</div>
