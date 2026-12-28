@@ -29,7 +29,6 @@ h2{font-size:1rem;font-weight:700}
 .hero .sub .p{color:var(--pos)}.hero .sub .n{color:var(--neg)}
 .chip{display:inline-flex;align-items:center;gap:6px;padding:3px 10px;border-radius:999px;background:var(--accent-soft);border:1px solid var(--accent-line);color:var(--accent);font-weight:600;font-size:.88rem}
 .card{background:var(--surface);border:1px solid var(--line);border-radius:14px;padding:14px;display:flex;flex-direction:column;gap:12px}
-.sec{display:flex;flex-direction:column;gap:10px}
 .sechead{display:flex;justify-content:space-between;align-items:center;gap:10px}
 .muted{color:var(--muted)}
 .fields{display:grid;grid-template-columns:1fr 1fr;gap:10px}
@@ -49,22 +48,21 @@ button{font:inherit;cursor:pointer}
 .row .t{min-width:0}
 .row .t b{font-weight:600;display:block;overflow-wrap:anywhere}
 .row .t span{font-size:.82rem;color:var(--muted)}
+.row .t span b.man{display:inline;color:var(--accent);font-weight:700;font-size:inherit}
 .row .a{text-align:right;font-weight:700}
 .row .a span{display:block;font-weight:500;font-size:.8rem;color:var(--muted)}
 .row.done{opacity:.55}
 .neg{color:var(--neg)} .pos{color:var(--pos)}
 .tog{border:1px solid var(--line);background:var(--bg);color:var(--muted);border-radius:8px;padding:3px 8px;font-size:.78rem;font-weight:600;margin-top:4px}
+#pd{border-color:var(--accent-line)}
+#pd .tog{color:var(--accent);border-color:var(--accent-line);padding:6px 9px}
 .banner{background:var(--warn-soft);border:1px solid var(--accent-line);color:var(--fg);border-radius:12px;padding:12px 14px;display:flex;flex-direction:column;gap:10px;font-size:.95rem}
 .banner .acts{display:flex;flex-wrap:wrap;gap:8px}
 details summary{cursor:pointer;font-weight:600;color:var(--muted);padding:4px 0}
 .kind{font-size:.72rem;text-transform:uppercase;letter-spacing:.06em;color:var(--muted);font-weight:700}
 .empty{color:var(--muted);font-size:.95rem;padding:6px 0}
 .tbl{width:100%;border-collapse:collapse;font-size:.92rem}
-.tbl th{font-size:.72rem;text-transform:uppercase;letter-spacing:.06em;color:var(--muted);text-align:right;padding:6px 4px;font-weight:700}
-.tbl th:first-child,.tbl td:first-child{text-align:left}
 .tbl td{padding:10px 4px;border-top:1px solid var(--line);text-align:right}
-.tbl tr.m{cursor:pointer}
-.tbl tr.det td{padding:0 4px 10px;border-top:0;text-align:left;font-size:.85rem;color:var(--muted)}
 nav.tabs{position:fixed;left:0;right:0;bottom:0;background:var(--bg2);border-top:1px solid var(--accent-line);display:grid;grid-template-columns:repeat(5,1fr);padding-bottom:env(safe-area-inset-bottom,0px);padding-left:env(safe-area-inset-left,0px);padding-right:env(safe-area-inset-right,0px);z-index:5}
 nav.tabs button{border:0;background:none;color:var(--muted);padding:10px 2px 12px;font-size:.78rem;font-weight:600;display:flex;flex-direction:column;align-items:center;gap:3px}
 nav.tabs button svg{width:22px;height:22px;stroke:currentColor;fill:none;stroke-width:1.8}
@@ -113,4 +111,3 @@ textarea{font:inherit;font-size:.85rem;width:100%;min-height:110px;border:1px so
 .pg+.pg{margin-top:6px}
 .pgh{display:flex;justify-content:space-between;gap:10px;padding:8px 0 2px;border-bottom:1px solid var(--accent-line);font-weight:800;text-transform:capitalize;font-size:.92rem}
 .pgh .num{text-transform:none}
-.row .t span b.man{display:inline;color:var(--accent);font-weight:700;font-size:inherit}

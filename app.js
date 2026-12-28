@@ -1,6 +1,5 @@
 (function(){
 const MOIS=['janvier','février','mars','avril','mai','juin','juillet','août','septembre','octobre','novembre','décembre'];
-const MCOURT=['janv','févr','mars','avr','mai','juin','juil','août','sept','oct','nov','déc'];
 const FREQ={mensuel:['Tous les mois',1],bimestriel:['Tous les 2 mois',2],trimestriel:['Tous les trimestres',3],semestriel:['Tous les 6 mois',6],annuel:['Une fois par an',12]};
 const eur=new Intl.NumberFormat('fr-FR',{style:'currency',currency:'EUR'});
 const E=v=>eur.format(v);
@@ -9,7 +8,7 @@ const uid=()=>Math.random().toString(36).slice(2,10);
 const iso=d=>d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');
 const parse=s=>{const[y,m,d]=String(s).split('-').map(Number);return new Date(y,(m||1)-1,d||1)};
 const dim=(y,m)=>new Date(y,m+1,0).getDate();
-const num=v=>{const n=parseFloat(String(v).replace(/[\s €]/g,'').replace(',','.'));return isNaN(n)?0:Math.round(n*100)/100};
+const num=v=>{const n=parseFloat(String(v).replace(/[\s €]/g,'').replace(',','.'));return isNaN(n)?0:Math.round(n*100)/100};
 const dd=(d,m)=>String(d).padStart(2,'0')+'/'+String(m+1).padStart(2,'0');
 
 function examples(){
@@ -41,6 +40,7 @@ let S=null,tab='mois';
 try{tab=localStorage.getItem('fdm_tab')||'mois'}catch(e){}
 try{const raw=localStorage.getItem('fdm_state');if(raw)S=JSON.parse(raw)}catch(e){}
 if(!S)S=examples();
+S.over=S.over||{};
 
 /* ---------- calcul ---------- */
 const sd=()=>parse(S.soldeDate||iso(new Date()));
@@ -52,14 +52,20 @@ function occ(y,m){
   for(const r of S.recettes) if(matchFreq(r,m)) out.push({key:'r:'+r.id+':'+y+'-'+m,kind:'Recette',lib:r.lib,amt:+r.montant,day:Math.min(r.jour,nd),ref:['recettes',r.id]});
   for(const f of S.fixes) if(matchFreq(f,m)) out.push({key:'f:'+f.id+':'+y+'-'+m,kind:'Prélèvement',lib:f.lib,amt:-f.montant,day:Math.min(f.jour,nd),ref:['fixes',f.id]});
   for(const p of S.ponct){const d=parse(p.date);if(d.getFullYear()===y&&d.getMonth()===m) out.push({key:'p:'+p.id,kind:p.sens==='entree'?'Entrée ponctuelle':'Dépense ponctuelle',lib:p.lib,amt:p.sens==='entree'?+p.montant:-p.montant,day:d.getDate(),ref:['ponct',p.id]})}
+  /* ponctuelle d'un mois précédent toujours pas passée à la banque : reportée sur le mois du solde */
+  const s=sd();
+  if(y===s.getFullYear()&&m===s.getMonth())for(const p of S.ponct){const d=parse(p.date);if(d<new Date(y,m,1)&&S.over['p:'+p.id]==='avenir') out.push({key:'p:'+p.id,kind:p.sens==='entree'?'Entrée ponctuelle':'Dépense ponctuelle',lib:p.lib,amt:p.sens==='entree'?+p.montant:-p.montant,day:1,dl:dd(d.getDate(),d.getMonth()),ref:['ponct',p.id]})}
   for(const c of S.cartes){const [a,hab]=cardAmt(c,y,m);out.push({key:'c:'+c.id+':'+y+'-'+m,kind:'Débit carte différé',lib:c.nom,amt:-a,day:Math.min(c.jour,nd),ref:['cartes',c.id],est:hab})}
   return out;
 }
 /* Nouveau relevé : les opérations dont la date est passée sont dans le solde,
-   les anciennes coches manuelles sur ces jours n'ont plus lieu d'être. */
+   les anciennes coches manuelles sur ces jours n'ont plus lieu d'être.
+   Exception : ce qui est signalé « pas encore tombé » le reste jusqu'à ce qu'on coche « Tombé ». */
 function setDate(v){
   const d=parse(v),y=d.getFullYear(),m=d.getMonth();
-  for(const k of Object.keys(S.over)){const o=occ(y,m).find(x=>x.key===k);if(!o||o.day<=d.getDate())delete S.over[k]}
+  for(const k of Object.keys(S.over)){
+    if(S.over[k]==='avenir'&&S.ponct.some(p=>'p:'+p.id===k&&p.date<=v))continue;
+    const o=occ(y,m).find(x=>x.key===k);if(!o||(S.over[k]!=='avenir'&&o.day<=d.getDate()))delete S.over[k]}
   S.soldeDate=v;save();render();
 }
 function isPassed(o,y,m){
@@ -68,11 +74,15 @@ function isPassed(o,y,m){
   const ov=S.over[o.key];if(ov==='passe')return true;if(ov==='avenir')return false;
   return o.day<=s.getDate();
 }
+const isPonct=o=>o.ref[0]==='ponct';
+/* Date le jour du relevé ou avant : on ne peut pas deviner
+   si la banque l'a déjà comptée, c'est l'utilisateur qui le dit. */
+function ambigu(date){return parse(date)<=sd()}
 function simulate(y,m,start){
   const all=occ(y,m).map(o=>({...o,passed:isPassed(o,y,m)}));
   const up=all.filter(o=>!o.passed).sort((a,b)=>a.day-b.day||a.amt-b.amt);
   let bal=start,min=start,minDay=null,inc=0,out=0;
-  for(const o of up){bal+=o.amt;o.after=bal;if(o.amt>0)inc+=o.amt;else out-=o.amt;if(bal<min){min=bal;minDay=o.day}}
+  for(const o of up){bal+=o.amt;o.after=bal;if(o.amt>0)inc+=o.amt;else out-=o.amt;if(bal<min){min=bal;const s=sd();minDay=y===s.getFullYear()&&m===s.getMonth()?Math.max(o.day,s.getDate()):o.day}}
   return {all,up,done:all.filter(o=>o.passed).sort((a,b)=>a.day-b.day),end:bal,min,minDay,inc,out};
 }
 function year(){
@@ -98,9 +108,9 @@ const TABS=[['mois','Ce mois'],['fixes','Fixes'],['ponct','Ponctuelles'],['carte
 function renderTabs(){document.getElementById('tabs').innerHTML=TABS.map(([k,l])=>`<button data-tab="${k}" aria-current="${k===tab}">${ICON[k]}${l}</button>`).join('')}
 
 function rowHTML(o,y,m,opts={}){
-  const tg=opts.toggle?`<button class="tog" data-tog="${o.key}">${o.passed?'Remettre à venir':'Déjà passé'}</button>`:'';
-  return `<div class="row ${o.passed?'done':''}"><div class="d num">${dd(o.day,m)}</div>
-  <div class="t"><b>${esc(o.lib)}</b><span>${o.kind}${o.est?' · estimation':''}${S.over[o.key]==='passe'?' · <b class="man">coché « déjà passé »</b>':''}${S.over[o.key]==='avenir'?' · <b class="man">remis à venir</b>':''}</span></div>
+  const tg=opts.toggle?`<button class="tog" data-tog="${o.key}">${o.passed?'Pas encore tombé':'Tombé'}</button>`:'';
+  return `<div class="row ${o.passed&&!opts.clair?'done':''}"><div class="d num">${o.dl||dd(o.day,m)}</div>
+  <div class="t"><b>${esc(o.lib)}</b><span>${o.kind}${o.est?' · estimation':''}${S.over[o.key]==='passe'?' · <b class="man">coché « tombé »</b>':''}${S.over[o.key]==='avenir'?' · <b class="man">pas encore tombé</b>':''}</span></div>
   <div class="a num"><div class="${o.amt<0?'neg':'pos'}">${o.amt>0?'+':''}${E(o.amt)}</div>${o.after!==undefined&&!o.passed?`<span>reste ${E(o.after)}</span>`:''}${tg}</div></div>`;
 }
 
@@ -115,30 +125,35 @@ function detail(r,y,m,nd){
     const ops=r.up.filter(f);if(!ops.length)continue;
     const sum=ops.reduce((a,o)=>a+o.amt,0);
     h+=`<tr class="grp"><td colspan="2">${lab}</td><td class="${cl}"><b>${sum>0?'+':''}${E(sum)}</b></td></tr>`;
-    h+=ops.map(o=>`<tr class="ln"><td>${esc(o.lib)}${o.est?' <span class="muted">(habituel)</span>':''}</td><td class="muted">${dd(o.day,m)}</td><td class="${cl}">${o.amt>0?'+':''}${E(o.amt)}</td></tr>`).join('');
+    h+=ops.map(o=>`<tr class="ln"><td>${esc(o.lib)}${o.est?' <span class="muted">(habituel)</span>':''}</td><td class="muted">${o.dl||dd(o.day,m)}</td><td class="${cl}">${o.amt>0?'+':''}${E(o.amt)}</td></tr>`).join('');
   }
   h+=`<tr class="tot fin"><td>Solde estimé au ${dd(nd,m)}</td><td></td><td class="${r.end<0?'neg':''}"><b>${E(r.end)}</b></td></tr>`;
   return `<div class="card" style="padding-inline:10px"><h2 style="padding-inline:4px">D'où vient ce solde</h2><div style="overflow-x:auto"><table class="tbl calc num"><tbody>${h}</tbody></table></div>
-  <div class="muted" style="font-size:.82rem;padding-inline:4px">Seules les opérations pas encore passées sont comptées : les autres sont déjà dans le solde de départ.</div></div>`;
+  <div class="muted" style="font-size:.82rem;padding-inline:4px">Seules les opérations pas encore tombées sont comptées : les autres sont déjà dans le solde de départ.</div></div>`;
 }
 function vMois(){
   const s=sd(),y=s.getFullYear(),m=s.getMonth(),r=simulate(y,m,+S.solde||0),nd=dim(y,m);
-  const bad=r.min<0;
+  const bad=r.min<0,pd=r.done.filter(isPonct),autres=r.done.filter(o=>!isPonct(o));
+  const t=new Date(),ref=t.getFullYear()===y&&t.getMonth()===m&&t.getDate()>s.getDate()?t.getDate():s.getDate();
+  const att=r.up.filter(o=>o.day<=ref),attS=att.reduce((a,o)=>a+o.amt,0),auj=(+S.solde||0)+attS;
   return `${S.exemple?`<div class="banner"><div><b>Ce sont des montants d'exemple.</b> Remplace-les par les tiens dans chaque onglet, ou repars d'une page vide.</div><div class="acts"><button class="btn small" data-act="keep">Masquer ce message</button><button class="btn small danger" data-act="wipe">Tout vider</button></div></div>`:''}
   <div class="top"><h1>${MOIS[m][0].toUpperCase()+MOIS[m].slice(1)} ${y}</h1><small>${r.up.length} opération${r.up.length>1?'s':''} à venir</small></div>
   <div class="card"><h2>Mon compte courant</h2><div class="fields">
    <label class="f">Solde lu sur la banque<input id="in-solde" class="num" inputmode="decimal" value="${String(S.solde).replace('.',',')}"></label>
    <label class="f">À la date du<input id="in-date" type="date" value="${S.soldeDate}"></label></div>
    ${S.soldeDate!==iso(new Date())?`<button class="btn small ghost" data-act="today" style="align-self:flex-start">Mettre la date d'aujourd'hui</button>`:''}</div>
-  <div class="hero ${r.end<0?'bad':''}"><div class="lbl">Solde estimé au ${nd} ${MOIS[m]}</div><div class="big num">${E(r.end)}</div>
+  <div class="hero ${auj<0?'bad':''}" id="auj"><div class="lbl">Solde réel au ${ref} ${MOIS[m]}</div><div class="big num">${E(auj)}</div>
+   <div class="muted" style="font-size:.88rem">${att.length?`Solde de la banque ${E(+S.solde||0)}, corrigé de ce qui n'est pas encore tombé : ${att.map(o=>`${esc(o.lib)} (${o.dl||dd(o.day,m)}) <span class="num ${o.amt<0?'neg':'pos'}">${o.amt>0?'+':''}${E(o.amt)}</span>`).join(', ')}`:'Identique à la banque : aucune opération en attente.'}</div></div>
+  <div class="hero ${r.end<0?'bad':''}" id="fin"><div class="lbl">Solde estimé au ${nd} ${MOIS[m]}</div><div class="big num">${E(r.end)}</div>
    <div class="sub num"><span class="p">+${E(r.inc)} à recevoir</span><span class="n">−${E(r.out)} à payer</span></div>
    ${r.minDay&&r.min<r.end?`<div><span class="chip num">${bad?'⚠ ':''}Point bas ${E(r.min)} le ${dd(r.minDay,m)}</span></div>`:''}</div>
+  ${pd.length?`<div class="card" id="pd"><h2>Ponctuelles déjà tombées</h2><div class="muted" style="font-size:.88rem">L'appli les considère déjà incluses dans ton solde du ${dd(s.getDate(),m)}. Si l'une n'est pas encore sur ton relevé, touche « Pas encore tombé » : elle sera comptée.</div><div class="list">${pd.map(o=>rowHTML(o,y,m,{toggle:true,clair:true})).join('')}</div></div>`:''}
   ${detail(r,y,m,nd)}
   <div class="card"><div class="sechead"><h2>Totaux de ${MOIS[m]}</h2><span class="muted" style="font-size:.85rem">mois complet</span></div><div class="kvs">${lines(totals(r.all))}</div></div>
   ${S.cartes.length?`<div class="card"><div class="sechead"><h2>Débits cartes de ${MOIS[m]}</h2><span class="muted" style="font-size:.85rem">montant estimé</span></div><div class="fields">
    ${S.cartes.map(c=>{const day=Math.min(c.jour,nd),[a]=cardAmt(c,y,m),pas=isPassed({key:'c:'+c.id+':'+y+'-'+m,day},y,m);return `<label class="f">${esc(c.nom)} · ${pas?'débitée le':'débit le'} ${dd(day,m)}<input class="num" inputmode="decimal" data-cest="${c.id}" value="${String(a).replace('.',',')}" ${pas?'disabled':''}></label>`}).join('')}</div></div>`:''}
   <div class="card"><h2>À venir ce mois</h2><div class="list">${r.up.length?r.up.map(o=>rowHTML(o,y,m,{toggle:true})).join(''):'<div class="empty">Rien d\'autre ne doit passer ce mois-ci.</div>'}</div>
-  ${r.done.length?`<details><summary>Déjà dans le solde (${r.done.length})</summary><div class="list">${r.done.map(o=>rowHTML(o,y,m,{toggle:true})).join('')}</div></details>`:''}</div>`;
+  ${autres.length?`<details><summary>Programmées déjà tombées (${autres.length})</summary><div class="list">${autres.map(o=>rowHTML(o,y,m,{toggle:true})).join('')}</div></details>`:''}</div>`;
 }
 
 function listItems(arr,kind){
@@ -156,7 +171,9 @@ function vPonct(){
   const s=sd(),start=new Date(s.getFullYear(),s.getMonth(),1);
   const all=[...S.ponct].sort((a,b)=>a.date<b.date?-1:1);
   const fut=all.filter(p=>parse(p.date)>=start),past=all.filter(p=>parse(p.date)<start);
-  const row=p=>{const d=parse(p.date);return `<button class="row" data-edit="ponct" data-id="${p.id}"><div class="d num">${dd(d.getDate(),d.getMonth())}</div><div class="t"><b>${esc(p.lib)}</b><span>${p.sens==='entree'?'Entrée':'Dépense'}</span></div><div class="a num ${p.sens==='entree'?'pos':'neg'}">${p.sens==='entree'?'+':'−'}${E(p.montant)}</div></button>`};
+  const etat=(p,d)=>{if(d.getFullYear()!==s.getFullYear()||d.getMonth()!==s.getMonth())return d<start&&S.over['p:'+p.id]==='avenir'?' · <b class="man">pas encore tombée, comptée</b>':'';
+    return isPassed({key:'p:'+p.id,day:d.getDate()},d.getFullYear(),d.getMonth())?' · <b class="man">non comptée, déjà dans le solde</b>':' · comptée dans le solde estimé'};
+  const row=p=>{const d=parse(p.date);return `<button class="row" data-edit="ponct" data-id="${p.id}"><div class="d num">${dd(d.getDate(),d.getMonth())}</div><div class="t"><b>${esc(p.lib)}</b><span>${p.sens==='entree'?'Entrée':'Dépense'}${etat(p,d)}</span></div><div class="a num ${p.sens==='entree'?'pos':'neg'}">${p.sens==='entree'?'+':'−'}${E(p.montant)}</div></button>`};
   const groups=list=>{const g=[];for(const p of list){const d=parse(p.date),k=d.getFullYear()*12+d.getMonth();let G=g.find(x=>x.k===k);if(!G){G={k,y:d.getFullYear(),m:d.getMonth(),items:[]};g.push(G)}G.items.push(p)}return g};
   const block=G=>{const dep=G.items.filter(p=>p.sens!=='entree').reduce((a,p)=>a+p.montant,0),ent=G.items.filter(p=>p.sens==='entree').reduce((a,p)=>a+p.montant,0);
     return `<div class="pg"><div class="pgh"><span>${MOIS[G.m]} ${G.y}</span><span class="num">${dep?`<b class="neg">−${E(dep)}</b>`:''}${ent?` <b class="pos">+${E(ent)}</b>`:''}</span></div><div class="list">${G.items.map(row).join('')}</div></div>`};
@@ -165,7 +182,7 @@ function vPonct(){
   <div class="card"><div class="sechead"><div><h2>À prévoir</h2>${totDep?`<span class="muted num" style="font-size:.85rem">${E(totDep)} de dépenses prévues</span>`:''}</div><button class="btn small" data-add="ponct">Ajouter</button></div>
   ${fg.length?fg.map(block).join(''):'<div class="empty">Aucune opération prévue.</div>'}
   ${past.length?`<details><summary>Mois passés (${past.length})</summary>${groups(past).reverse().map(block).join('')}</details>`:''}</div>
-  <p class="muted" style="font-size:.9rem;margin:0">Dépenses (fioul, taxe foncière, dons, cotisations…) ou entrées exceptionnelles (virement d'un autre compte, remboursement, prime…). Mets la date prévue : l'opération apparaît dans le bon mois. Les retraites et autres revenus réguliers se saisissent dans l'onglet Fixes.</p>`;
+  <p class="muted" style="font-size:.9rem;margin:0">Dépenses (retrait, fioul, taxe foncière, dons, cotisations…) ou entrées exceptionnelles (virement d'un autre compte, remboursement, prime…). Mets la date prévue : l'opération apparaît dans le bon mois. Les retraites et autres revenus réguliers se saisissent dans l'onglet Fixes.</p>`;
 }
 function vCartes(){
   return `<div class="top"><h1>Cartes à débit différé</h1></div>
@@ -198,6 +215,7 @@ function vAnnee(){
   const rows=year(),low=rows.reduce((a,b)=>b.min<a.min?b:a);
   const T=totals(rows.flatMap(r=>r.all));
   const kinds=['Recette','Entrée ponctuelle','Prélèvement','Dépense ponctuelle','Débit carte différé'];
+  const noms={'Recette':'Recettes régulières','Entrée ponctuelle':'Entrées ponctuelles','Prélèvement':'Dépenses mensuelles','Dépense ponctuelle':'Dépenses ponctuelles','Débit carte différé':'Cartes'};
   return `<div class="top"><h1>Les 12 prochains mois</h1></div>
   <div class="card"><h2>Sur 12 mois</h2>
    <div class="tiles">
@@ -213,9 +231,9 @@ function vAnnee(){
      <span class="me num ${r.end<0?'neg':''}">${E(r.end)}<small>fin de mois</small></span></button>
     <div class="kvs">${lines(t)}
      <div class="kv sum"><span>Solde du mois</span><span class="num ${t.net<0?'neg':'pos'}">${t.net>0?'+':t.net<0?'−':''}${E(Math.abs(t.net))}</span></div>
-     ${r.min<0?`<div class="kv"><span class="neg">Point bas le ${dd(r.minDay,r.m)}</span><span class="num neg">${E(r.min)}</span></div>`:''}</div>
+     ${r.min<0?`<div class="kv"><span class="neg">Point bas${r.minDay?' le '+dd(r.minDay,r.m):''}</span><span class="num neg">${E(r.min)}</span></div>`:''}</div>
     ${open?`<div class="mdet">${kinds.map(k=>{const ops=r.all.filter(o=>o.kind===k).sort((a,b)=>a.day-b.day);if(!ops.length)return '';
-      return `<div class="kind">${({'Recette':'Recettes régulières','Entrée ponctuelle':'Entrées ponctuelles','Prélèvement':'Dépenses mensuelles','Dépense ponctuelle':'Dépenses ponctuelles','Débit carte différé':'Cartes'})[k]}</div>`+ops.map(o=>`<div class="kv sm ${o.passed?'done':''}"><span>${dd(o.day,r.m)} · ${esc(o.lib)}${o.est?' <i class="muted">(habituel)</i>':''}${o.passed?' <i class="muted">(passé)</i>':''}</span><span class="num ${o.amt<0?'neg':'pos'}">${o.amt>0?'+':''}${E(o.amt)}</span></div>`).join('')}).join('')}</div>`
+      return `<div class="kind">${noms[k]}</div>`+ops.map(o=>`<div class="kv sm ${o.passed?'done':''}"><span>${o.dl||dd(o.day,r.m)} · ${esc(o.lib)}${o.est?' <i class="muted">(habituel)</i>':''}${o.passed?' <i class="muted">(passé)</i>':''}</span><span class="num ${o.amt<0?'neg':'pos'}">${o.amt>0?'+':''}${E(o.amt)}</span></div>`).join('')}).join('')}</div>`
     :`<button class="more" data-month="${i}">Voir le détail ▾</button>`}
    </div>`}).join('')}
   <p class="muted" style="font-size:.9rem;margin:0">Les totaux portent sur le mois complet. Le solde de fin du mois en cours part de ton solde réel ; les mois suivants enchaînent, avec le montant habituel des cartes.</p>`;
@@ -241,11 +259,13 @@ function openSheet(kind,id){
        return `<label class="f">Débit ${pas?'passé le '+dd(Math.min(it.jour,dim(y0,m0)),m0):'prévu en '+MOIS[m0]} (€)<input id="s-mois" inputmode="decimal" value="${String(a).replace('.',',')}" data-hab="${hab?1:0}" ${pas?'disabled':''}></label>
        <div class="muted" style="font-size:.82rem">C'est ce montant qui compte dans le solde de ${MOIS[m0]}. Le débit habituel sert pour les mois suivants.</div>`})():''}`;
   }else if(kind==='ponct'){
-    const sens=it?(it.sens||'sortie'):'sortie';
+    const sens=it?(it.sens||'sortie'):'sortie',s0=sd(),date0=it?it.date:iso(new Date());
+    const deja=!!it&&ambigu(it.date)&&S.over['p:'+it.id]!=='avenir';
     f=`<label class="f">Type<select id="s-sens"><option value="sortie" ${sens==='sortie'?'selected':''}>Dépense (sort du compte)</option><option value="entree" ${sens==='entree'?'selected':''}>Entrée (virement, remboursement…)</option></select></label>
      <label class="f">Libellé<input id="s-lib" value="${val('lib','')}"></label><div class="fields">
      <label class="f">Montant (€)<input id="s-mt" inputmode="decimal" value="${val('montant','')}"></label>
-     <label class="f">Date prévue<input id="s-date" type="date" value="${it?it.date:iso(new Date())}"></label></div>`;
+     <label class="f">Date prévue<input id="s-date" type="date" value="${date0}"></label></div>
+     <label class="f" id="s-dejaw" ${it&&ambigu(date0)?'':'hidden'}>Tombée sur le compte ?<select id="s-deja"><option value="non" ${deja?'':'selected'}>Pas encore tombée : à compter</option><option value="oui" ${deja?'selected':''}>Tombée : déjà dans le solde</option></select></label>`;
   }else{
     const fq=it?it.freq:'mensuel',db0=it?it.debut||1:sd().getMonth()+1;
     f=`<label class="f">Libellé<input id="s-lib" value="${val('lib','')}"></label><div class="fields">
@@ -257,6 +277,7 @@ function openSheet(kind,id){
   document.getElementById('sheet').innerHTML=`<div class="sheet-bg" data-close="1"><div class="sheet" role="dialog" aria-label="${t}"><h2>${it?'Modifier':'Nouvelle ligne'} · ${t}</h2>${f}
    <div class="acts">${it?'<button class="btn danger" id="s-del">Supprimer</button>':''}<button class="btn ghost" data-close="1">Annuler</button><button class="btn" id="s-ok">Enregistrer</button></div></div></div>`;
   const fr=document.getElementById('s-freq');if(fr)fr.onchange=()=>document.getElementById('s-debw').hidden=fr.value==='mensuel';
+  const da=document.getElementById('s-date');if(da)da.oninput=da.onchange=()=>document.getElementById('s-dejaw').hidden=!it||!ambigu(da.value||iso(new Date()));
   setTimeout(()=>{const l=document.getElementById('s-lib');if(l&&!it)l.focus()},50);
 }
 function closeSheet(){document.getElementById('sheet').innerHTML='';sheetCtx=null}
@@ -272,23 +293,29 @@ function sheetSave(){
   }
   else if(kind==='ponct')o={lib,sens:g('s-sens').value,montant:Math.abs(num(g('s-mt').value)),date:g('s-date').value||iso(new Date())};
   else o={lib,montant:Math.abs(num(g('s-mt').value)),jour,freq:g('s-freq').value,debut:+g('s-deb').value||1};
-  if(id)Object.assign(S[kind].find(x=>x.id===id),o);else S[kind].push({id:uid(),...o});
+  const nid=id||uid();
+  if(kind==='ponct'){
+    const k='p:'+nid,old=id?S.ponct.find(x=>x.id===id).date:null;
+    if(ambigu(o.date)){if(g('s-deja').value==='non')S.over[k]='avenir';else delete S.over[k]}
+    else if(old!==o.date||S.over[k]==='avenir')delete S.over[k];
+  }
+  if(id)Object.assign(S[kind].find(x=>x.id===id),o);else S[kind].push({id:nid,...o});
   save();closeSheet();render();toast('Enregistré');
 }
 
 /* ---------- événements ---------- */
 document.addEventListener('click',e=>{
-  const b=e.target.closest('button,[data-close],tr.m');if(!b)return;
+  const b=e.target.closest('button,[data-close]');if(!b)return;
   if(b.dataset.close&&e.target===b){closeSheet();return}
   if(b.dataset.tab){tab=b.dataset.tab;try{localStorage.setItem('fdm_tab',tab)}catch(x){}render();scrollTo(0,0);return}
   if(b.dataset.add){openSheet(b.dataset.add);return}
   if(b.dataset.edit){openSheet(b.dataset.edit,b.dataset.id);return}
   if(b.dataset.month!==undefined){const i=+b.dataset.month;openMonth=openMonth===i?null:i;render();return}
   if(b.dataset.tog){const s=sd(),k=b.dataset.tog;const o=occ(s.getFullYear(),s.getMonth()).find(x=>x.key===k);const now=isPassed(o,s.getFullYear(),s.getMonth());
-    const auto=o.day<=s.getDate();const want=!now;S.over[k]=(want===auto)?undefined:(want?'passe':'avenir');if(S.over[k]===undefined)delete S.over[k];save();render();return}
+    const auto=o.day<=s.getDate();const want=!now;if(want===auto)delete S.over[k];else S.over[k]=want?'passe':'avenir';save();render();return}
   if(b.id==='s-ok'){sheetSave();return}
   if(b.id==='s-del'){if(!confirmDel){confirmDel=true;b.textContent='Confirmer la suppression';return}
-    const {kind,id}=sheetCtx;S[kind]=S[kind].filter(x=>x.id!==id);save();closeSheet();render();toast('Supprimé');return}
+    const {kind,id}=sheetCtx;S[kind]=S[kind].filter(x=>x.id!==id);if(kind==='ponct')delete S.over['p:'+id];save();closeSheet();render();toast('Supprimé');return}
   const a=b.dataset.act;
   if(a==='keep'){S.exemple=false;save();render()}
   if(a==='today'){setDate(iso(new Date()))}
@@ -313,7 +340,6 @@ document.addEventListener('keydown',e=>{
 });
 
 render();
-
 })();
 
 /* ---------- hors ligne et mises à jour ---------- */
